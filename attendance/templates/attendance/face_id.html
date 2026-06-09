@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Face ID - Davomat Tizimi</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        .card {
+            background: rgba(255,255,255,0.95);
+            border-radius: 20px;
+            padding: 40px;
+            width: 550px;
+            box-shadow: 0 15px 35px rgba(0,0,0,0.3);
+            text-align: center;
+        }
+        .card h2 {
+            color: #1a1a2e;
+            font-weight: 700;
+            margin-bottom: 10px;
+        }
+        .card p {
+            color: #666;
+            margin-bottom: 25px;
+        }
+        .video-wrapper {
+            position: relative;
+            width: 100%;
+            max-width: 400px;
+            margin: 0 auto 20px;
+            border-radius: 15px;
+            overflow: hidden;
+            background: #000;
+        }
+        #video {
+            width: 100%;
+            display: none;
+            border-radius: 15px;
+        }
+        #canvas { display: none; }
+        #captured-image {
+            width: 100%;
+            border-radius: 15px;
+            display: none;
+        }
+        .face-frame {
+            border: 3px dashed rgba(255,255,255,0.5);
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 200px;
+            height: 200px;
+            border-radius: 50%;
+            display: none;
+        }
+        .btn-camera {
+            background: linear-gradient(135deg, #4f46e5, #7c3aed);
+            color: white; border: none; padding: 12px 30px;
+            border-radius: 12px; font-weight: 600; font-size: 16px;
+            transition: all 0.3s;
+        }
+        .btn-camera:hover { transform: translateY(-2px); box-shadow: 0 5px 15px rgba(79,70,229,0.4); }
+        .btn-camera:disabled { opacity: 0.6; transform: none; }
+        .btn-verify {
+            background: linear-gradient(135deg, #16a34a, #15803d);
+            color: white; border: none; padding: 12px 30px;
+            border-radius: 12px; font-weight: 600; font-size: 16px;
+            display: none; transition: all 0.3s;
+        }
+        .btn-verify:hover { transform: translateY(-2px); }
+        .btn-retry {
+            background: #f59e0b; color: white; border: none;
+            padding: 12px 30px; border-radius: 12px; font-weight: 600;
+            display: none; transition: all 0.3s;
+        }
+        .status-box {
+            border-radius: 12px; padding: 15px; margin: 15px 0; display: none;
+        }
+        .status-box.success {
+            display: block; background: #f0fdf4; border: 2px solid #16a34a; color: #166534;
+        }
+        .status-box.error {
+            display: block; background: #fef2f2; border: 2px solid #dc2626; color: #991b1b;
+        }
+        .status-box.loading {
+            display: block; background: #f0f0ff; border: 2px solid #4f46e5; color: #4338ca;
+        }
+        .spinner {
+            display: inline-block; width: 20px; height: 20px;
+            border: 3px solid rgba(255,255,255,0.3); border-radius: 50%;
+            border-top-color: white; animation: spin 0.8s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .face-icon { font-size: 60px; margin-bottom: 15px; display: block; }
+        .border-success {
+            border: 4px solid #16a34a !important;
+        }
+        .border-danger {
+            border: 4px solid #dc2626 !important;
+        }
+        .logout-link {
+            display: inline-block; margin-top: 15px; color: #666; text-decoration: none;
+        }
+        .logout-link:hover { color: #dc2626; }
+    </style>
+</head>
+<body>
+    <div class="card" id="mainCard">
+        <span class="face-icon">😀</span>
+        <h2>Face ID tekshiruvi</h2>
+        <p>Iltimos, yuzingizni kameraga qarating</p>
+
+        <div id="statusBox" class="status-box">
+            <div id="statusMessage"></div>
+        </div>
+
+        <div class="video-wrapper" id="videoWrapper">
+            <video id="video" autoplay playsinline></video>
+            <div class="face-frame" id="faceFrame"></div>
+            <img id="captured-image">
+        </div>
+        <canvas id="canvas"></canvas>
+
+        <div id="controls">
+            <button id="startCameraBtn" class="btn-camera" onclick="startCamera()">
+                📷 Kamerani yoqish
+            </button>
+            <button id="captureBtn" class="btn-camera" style="display:none;" onclick="captureImage()">
+                📸 Rasmga olish
+            </button>
+            <button id="verifyBtn" class="btn-verify" onclick="verifyFace()">
+                ✅ Face ID ni tasdiqlash
+            </button>
+            <button id="retryBtn" class="btn-retry" onclick="retry()">
+                🔄 Qayta urinish
+            </button>
+        </div>
+
+        <a href="{% url 'accounts:user_logout' %}" class="logout-link">Chiqish</a>
+    </div>
+
+    <script>
+        let stream = null;
+        let capturedImageData = null;
+
+        const video = document.getElementById('video');
+        const canvas = document.getElementById('canvas');
+        const capturedImage = document.getElementById('captured-image');
+        const faceFrame = document.getElementById('faceFrame');
+        const statusBox = document.getElementById('statusBox');
+        const statusMessage = document.getElementById('statusMessage');
+
+        async function startCamera() {
+            try {
+                stream = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        facingMode: 'user',
+                        width: { ideal: 640 },
+                        height: { ideal: 480 }
+                    }
+                });
+                video.srcObject = stream;
+                video.style.display = 'block';
+                faceFrame.style.display = 'block';
+                document.getElementById('startCameraBtn').style.display = 'none';
+                document.getElementById('captureBtn').style.display = 'inline-block';
+                statusBox.style.display = 'none';
+            } catch (err) {
+                showStatus('error', 'Kamerani yoqish mumkin emas! Ruxsat berishingiz kerak.');
+            }
+        }
+
+        function captureImage() {
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            canvas.getContext('2d').drawImage(video, 0, 0);
+            capturedImageData = canvas.toDataURL('image/jpeg');
+
+            capturedImage.src = capturedImageData;
+            capturedImage.style.display = 'block';
+            video.style.display = 'none';
+            faceFrame.style.display = 'none';
+
+            document.getElementById('captureBtn').style.display = 'none';
+            document.getElementById('verifyBtn').style.display = 'inline-block';
+
+            stopCamera();
+        }
+
+        function stopCamera() {
+            if (stream) {
+                stream.getTracks().forEach(track => track.stop());
+                stream = null;
+            }
+        }
+
+        async function verifyFace() {
+            if (!capturedImageData) {
+                showStatus('error', 'Avval rasm oling!');
+                return;
+            }
+
+            const verifyBtn = document.getElementById('verifyBtn');
+            verifyBtn.disabled = true;
+            verifyBtn.innerHTML = '<span class="spinner"></span> Tekshirilmoqda...';
+
+            showStatus('loading', 'Yuz tekshirilmoqda...');
+
+            try {
+                const response = await fetch('{% url "attendance:verify_face" %}', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': '{{ csrf_token }}'
+                    },
+                    body: JSON.stringify({
+                        image: capturedImageData,
+                        user_id: {{ request.user.id }}
+                    })
+                });
+
+                const data = await response.json();
+
+                if (data.status === 'success') {
+                    showStatus('success', '✅ Face ID muvaffaqiyatli tasdiqlandi!');
+                    document.getElementById('mainCard').classList.add('border-success');
+                    setTimeout(() => {
+                        window.location.href = data.redirect || '{% url "accounts:admin_dashboard" %}';
+                    }, 2000);
+                } else {
+                    showStatus('error', '❌ ' + data.message);
+                    document.getElementById('mainCard').classList.add('border-danger');
+                    document.getElementById('verifyBtn').style.display = 'none';
+                    document.getElementById('retryBtn').style.display = 'inline-block';
+                }
+            } catch (err) {
+                showStatus('error', 'Xatolik yuz berdi: ' + err.message);
+                document.getElementById('retryBtn').style.display = 'inline-block';
+            }
+
+            verifyBtn.disabled = false;
+            verifyBtn.innerHTML = '✅ Face ID ni tasdiqlash';
+        }
+
+        function retry() {
+            capturedImageData = null;
+            capturedImage.style.display = 'none';
+            document.getElementById('mainCard').classList.remove('border-danger');
+            document.getElementById('retryBtn').style.display = 'none';
+            document.getElementById('startCameraBtn').style.display = 'inline-block';
+            document.getElementById('startCameraBtn').innerHTML = '📷 Kamerani yoqish';
+            statusBox.style.display = 'none';
+        }
+
+        function showStatus(type, message) {
+            statusBox.className = 'status-box ' + type;
+            statusBox.style.display = 'block';
+            statusMessage.innerHTML = message;
+        }
+    </script>
+</body>
+</html>

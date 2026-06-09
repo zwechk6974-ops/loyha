@@ -1,0 +1,11 @@
+[phases.install]
+cmds = ["python -m pip install --upgrade pip"]
+
+[phases.setup]
+cmds = ["python -m pip install -r requirements.txt"]
+
+[phases.build]
+cmds = ["python manage.py collectstatic --noinput"]
+
+[start]
+cmd = "gunicorn attendance_system.wsgi --bind 0.0.0.0:$PORT --workers 4 --timeout 120"
